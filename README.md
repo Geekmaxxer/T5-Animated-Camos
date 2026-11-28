@@ -4,6 +4,8 @@
 
 **Tested and working on Steam, Plutonium, & the Switch Port ([OpenBLOPS-NX by HDErick](https://github.com/HDErick/OpenBLOPS-NX))**
 
+Fully supported for the Nintendo Switch 1 and 2 Ports: **[T5-NX Animated Camos](https://github.com/Geekmaxxer/T5-NX-Mods/tree/animated-camos)**
+
 ## How to install
 
 Download one of the layouts below. The zip includes the game folders shown in the steps. If you're installing from this repo, the built files are under `.dist`.
