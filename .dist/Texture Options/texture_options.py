@@ -206,7 +206,7 @@ def apply_files(store, game, state, targets, preferences=None):
         recover(store, game)
 
 
-def extract_checked(archive, members, target):
+def extract_checked(archive, members, target, legacy_bases):
     with zipfile.ZipFile(archive) as bundle:
         if len(bundle.namelist()) != len(set(bundle.namelist())):
             raise ValueError(f"{archive} contains duplicate entries")
@@ -218,7 +218,8 @@ def extract_checked(archive, members, target):
             path.parent.mkdir(parents=True, exist_ok=True)
             with bundle.open(name) as source, path.open("wb") as dest:
                 shutil.copyfileobj(source, dest)
-            if sha(path) != digest:
+            legacy = legacy_bases.get(name, {})
+            if sha(path) not in (digest, legacy.get("source_sha256")):
                 raise ValueError(f"wrong release file {name}")
 
 
@@ -253,7 +254,7 @@ def setup(args, game, store, bundle):
             raise ValueError(f"Stock source mismatch for {name}. Use a clean Steam installation or a stock backup directory.")
 
     staged = store / "release"
-    extract_checked(args.release.resolve(strict=True), maps["files"], staged)
+    extract_checked(args.release.resolve(strict=True), maps["files"], staged, maps.get("legacy_bases", {}))
     for name, digest in originals.items():
         if digest is not None:
             replace(game / name, store / "original" / name)
@@ -285,18 +286,22 @@ def map_variant(store, source, recipe):
     return cache
 
 
-def profile_recipes(layout, name, source):
-    previous = layout.get("previous_profiles", {}).get(name)
-    if previous and sha(source) == previous["source_sha256"]:
-        return previous["profiles"]
-    return layout["profiles"][name]
+def release_map(store, layout, name):
+    source = store / "release" / name
+    digest = sha(source)
+    if digest == layout["files"][name]:
+        return source
+    legacy = layout.get("legacy_bases", {}).get(name)
+    if legacy and digest == legacy["source_sha256"]:
+        return map_variant(store, source, legacy)
+    raise ValueError(f"the cached camo map is missing or changed: {name}")
 
 
 def prepare_variants(bundle, state, store):
     layout = bundle["layouts"][state["layout"]]
     for _, source in map_sources(layout, state["moon_fix"]):
-        base = store / "release" / source
-        for recipe in profile_recipes(layout, source, base).values():
+        base = release_map(store, layout, source)
+        for recipe in layout["profiles"][source].values():
             map_variant(store, base, recipe)
 
 
@@ -310,8 +315,8 @@ def selected_targets(bundle, state, store, preferences):
         if preferences["tvs"]:
             target[TV] = release / TV
         for name, source in map_sources(layout, state["moon_fix"]):
-            base = release / source
-            groups = profile_recipes(layout, source, base)
+            base = release_map(store, layout, source)
+            groups = layout["profiles"][source]
             disabled = "+".join(group for group in ("box", "george", "traps")
                                 if group in groups and not preferences[group])
             target[name] = map_variant(store, base, groups[disabled]) if disabled else base
@@ -372,8 +377,7 @@ def register_monitor(game, store, bundle, config):
     files.update(recipe["path"] for layout in bundle["layouts"].values() for groups in layout["profiles"].values()
                  for recipe in groups.values())
     files.update(recipe["path"] for layout in bundle["layouts"].values()
-                 for previous in layout.get("previous_profiles", {}).values()
-                 for recipe in previous["profiles"].values())
+                 for recipe in layout.get("legacy_bases", {}).values())
     fov_maps = menu_patch.fov_maps()
     if fov_maps:
         files.add("fov-maps.json")
